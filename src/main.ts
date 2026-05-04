@@ -31,6 +31,8 @@ export let leftArmChain: pc.GraphNode[] | null[], rightArmChain: pc.GraphNode[] 
 export let leftArmChainsLength: number[], rightArmChainsLength: number[];
 export let leftArmPoints: pc.Vec3[], rightArmPoints: pc.Vec3[];
 
+export let sPos: pc.Vec3;
+
 playerAsset.ready((asset) => {
     // @ts-ignore
     playerEntity = asset.resource.instantiateRenderEntity();
@@ -79,6 +81,8 @@ playerAsset.ready((asset) => {
         playerEntity.findByName("RHand2")!.getPosition(),
         playerEntity.findByName("RHandController")!.getPosition()
     ]
+
+    sPos = playerEntity.findByName("RShoulder")!.getPosition().clone();
 
     headBone.addChild(camera);
     const pos = headBone!.getPosition();

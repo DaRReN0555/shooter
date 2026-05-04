@@ -46,7 +46,9 @@ export function getSphericalTarget(cameraEntity: pc.Entity, eulerX: number, eule
     targetPos.y = radius * Math.sin(theta);
     targetPos.z = radius * Math.cos(phi) * Math.cos(theta);
 
-    targetPos.y -= 0.4; // ПОДНЯТЬ ЦЕЛЬ НАД РУКОЙ (ЭКСПЕРИМЕНТАЛЬНО)
+    targetPos.y -= 0.8;
+    targetPos.z -= 0.3;
+    targetPos.x -= 0.2;
 
     return targetPos.add(pivotPos);
 }

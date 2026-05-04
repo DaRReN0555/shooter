@@ -1,7 +1,7 @@
 import * as pc from "playcanvas"
 import { BUTTONS, CAMERA_SENSIVITY, MOVE_SPEED, getSphericalTarget } from "./constants.ts"
-import { playerEntity, headBone, AKHolder, leftArmChain, leftArmPoints, rightArmPoints, rightArmChain, leftArmChainsLength, rightArmChainsLength } from "./main.ts";
-import { IK } from "./fabrik-ik.ts"
+import { playerEntity, headBone, AKHolder, leftArmChain, leftArmPoints, rightArmPoints, rightArmChain, leftArmChainsLength, rightArmChainsLength, sPos } from "./main.ts";
+import { CCD_IK } from "./ccd-ik.ts"
 
 const canvas: any = document.createElement('canvas');
 document.body.appendChild(canvas);
@@ -63,7 +63,7 @@ camera.addComponent('camera', {
 });
 app.root.addChild(camera);
 camera.setPosition(0, 2, 10);
-camera.camera!.fov = 130
+camera.camera!.fov = 140
 
 const light = new pc.Entity('Sun');
 light.addComponent('light', {
@@ -91,8 +91,8 @@ window.addEventListener("mousemove", function (event) {
         eulerYHead -= event.movementX * CAMERA_SENSIVITY;
 
         // MOVE BARIERS
-        eulerX = pc.math.clamp(eulerX, -60, 60);
-        eulerYHead = pc.math.clamp(eulerYHead, -60, 60);
+        eulerX = pc.math.clamp(eulerX, -40, 40);
+        eulerYHead = pc.math.clamp(eulerYHead, -40, 40);
 
         // MOVE CAMERA
         headBone.setLocalEulerAngles(eulerX, 180 + eulerYHead, 0); 
@@ -104,7 +104,7 @@ window.addEventListener("mousemove", function (event) {
         const target = getSphericalTarget(camera, eulerX, eulerYHead, 0.7);
 
         // IK
-        IK(rightArmPoints, target, rightArmChainsLength, rightArmChain[0]!.getPosition(), rightArmChain);
+        CCD_IK(rightArmPoints, target, rightArmChainsLength, sPos, rightArmChain);
         
     }
 });

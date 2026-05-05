@@ -1,12 +1,8 @@
 import * as pc from "playcanvas";
 
 export type JointLimit = {
-    // Per-axis euler bounds (degrees) for the delta from rest.
     min: { x: number; y: number; z: number };
     max: { x: number; y: number; z: number };
-    // Optional: if present, this joint rotates ONLY around this axis (specified
-    // in the joint's PARENT local space). Use for hinge joints like elbow/knee.
-    // The euler clamp is still applied afterwards.
     hingeAxis?: { x: number; y: number; z: number };
 };
 
@@ -133,7 +129,6 @@ export function CCD_IK(
 
     const effector = bones[bones.length - 1]!;
 
-    // Pass 1 — limited iterations, full euler clamps respected.
     for (let i = 0; i < maxIterations; i++) {
         if (effector.getPosition().distance(target) < EPSILON) break;
 
@@ -151,11 +146,6 @@ export function CCD_IK(
         }
     }
 
-    // Pass 2 — if we still haven't reached the target and the caller asked
-    // for "always reach", run more iterations WITHOUT euler clamps. Hinge
-    // constraints stay (so the elbow still rotates only around its hinge
-    // axis — it can't suddenly bend sideways), but other joints flex past
-    // their nominal anatomical range to guarantee the effector reaches.
     if (forceReach && effector.getPosition().distance(target) >= EPSILON) {
         for (let i = 0; i < maxIterations; i++) {
             if (effector.getPosition().distance(target) < EPSILON) break;
@@ -169,7 +159,6 @@ export function CCD_IK(
                 } else {
                     genericCCDStep(joint, effector, target);
                 }
-                // NO applyJointLimit here — euler clamps relaxed for reach.
             }
         }
     }

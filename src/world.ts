@@ -3,76 +3,80 @@ import { BUTTONS, CAMERA_SENSIVITY, MOVE_SPEED, getSphericalTarget } from "./con
 import { playerEntity, headBone, cameraAnchor, AKHolder, AKEntity, leftArmChain, AKGrip, leftArmPoints, rightArmPoints, rightArmChain, leftArmChainsLength, rightArmChainsLength, sPos, RHandWrist, glockEntity, glockHolder } from "./main.ts";
 import { CCD_IK, type JointLimit } from "./ccd-ik.ts"
 
-// ---------------------------------------------------------------------------
-// Bodycam-style tuning
-// ---------------------------------------------------------------------------
-// Realistic FOV (Bodycam runs ~70–80). 120 was fisheye.
 const CAMERA_FOV = 100;
 
-// Walk bob amplitude/frequency.
-const BOB_AMOUNT_V = 0.01; // vertical
-const BOB_AMOUNT_H = 0.01; // lateral
-const BOB_FREQ = 9.0;       // rad/s
+const BOB_AMOUNT_V = 0.01;
+const BOB_AMOUNT_H = 0.01;
+const BOB_ROLL_AMOUNT = 0.8;
+const BOB_FREQ = 9.0;
+const BOB_AMP_RESPONSE = 6;
 
-// Where the AK sits relative to the camera.
-//   right > 0   → gun moves to camera's right.
-//   up    < 0   → gun sits below the lens (Bodycam: directly under camera).
-//   forward > 0 → distance in front of camera.
-const WEAPON_CAM_OFFSET = { right: 0.0, up: -0.38, forward: 0.8 };
+const WEAPON_CAM_OFFSET = { right: 0.0, up: 0.05, forward: 1 };
 
-// Compensation rotation between camera-orientation and the AK's authored
-// "barrel forward" axis. AK final rotation = camera.rotation × this offset.
-//   - barrel ends up UP                 → x: -90 (or +90)
-//   - barrel ends up BACK               → y: 180
-//   - gun rolled (magazine on the side) → z: ±90
 const GUN_BARREL_FIX_EULER = { x: 0, y: 180, z: 0 };
 
-// Smoothing rates. Higher = snappier; lower = more "weight".
-const WEAPON_POS_RESPONSE = 10; // gun position catch-up to head
-const WEAPON_ROT_RESPONSE = 25; // gun rotation catch-up — high so it tracks
-                                //   aim almost instantly (arms move first)
-const CAMERA_ROT_RESPONSE = 3;  // camera lags BEHIND aim — Bodycam feel
+const WEAPON_POS_RESPONSE = 10;
+const WEAPON_ROT_RESPONSE = 25;
 
-// Per-joint limits (deltas from rest, degrees). Order matches the chain:
-// [Shoulder, Hand1 (elbow), Hand2 (wrist), HandController (effector)].
-// Realistic-ish anatomical limits (deltas from bind-pose, in degrees).
-// Shoulder ≈ ball joint with a generous cone biased forward.
-// Elbow    ≈ hinge, only flexes (no hyperextension), small slop on other axes.
-// Wrist    ≈ moderate pitch/yaw, restricted twist.
+const CAMERA_ROT_RESPONSE = 3;
+const CAMERA_YAW_LIMIT = 55;
+
+const CAMERA_PITCH_LIMIT = 35; 
+
+const CAMERA_BOUNDARY_RESPONSE = 20;
+
+const BODY_ROT_RESPONSE = 6;
+const BODY_BOUNDARY_RESPONSE = 25;
+const HEAD_YAW_LIMIT = 40;
+
+const WEAPON_LEAN_GAIN = 0.04;
+const WEAPON_LEAN_MAX  = 10;
+const TURN_RATE_RESPONSE = 10;
+
+const WEAPON_INERTIA_GAIN = 0.021;
+
+const WEAPON_INERTIA_INPUT_RESPONSE = 18;
+const WEAPON_INERTIA_RESPONSE = 7;
+
+const WEAPON_REST_JITTER_RIGHT = 0.15;
+const WEAPON_REST_JITTER_UP    = 0.01;
+
+const TURN_ACTIVE_THRESHOLD = 25;
+
+const TURN_REFERENCE_RATE = 250;
+
+const TURN_INTENSITY_MIN = 0.3;
+
+const REST_BIAS_RESPONSE = 2.5;
+
 const RIGHT_ARM_LIMITS: (JointLimit | null)[] = [
-    // RShoulder — narrow cone. Y (twist around upper-arm) is locked tight so
-    // the elbow's hinge plane stays vertical and the elbow always folds DOWN
-    // toward the chest, not sideways.
+    // RShoulder
     { min: { x: -25, y: -10, z: -20 }, max: { x: 25, y: 10, z: 20 } },
-    // RHand1 — elbow hinge. Strict: only positive flex on X, exactly 0 on
-    // other axes (no slop) so the forearm cannot drift sideways.
+    // RHand1 - elbow
     {
         min: { x: 0,   y: 0, z: 0 },
         max: { x: 30, y: 0, z: 0 },
         hingeAxis: { x: 1, y: 0, z: 0 },
     },
-    // RHand2 — wrist.
+    // RHand2 - wrist
     { min: { x: -55, y: -50, z: -25 }, max: { x: 55, y: 50, z: 25 } },
     null,
 ];
 
 const LEFT_ARM_LIMITS: (JointLimit | null)[] = [
-    // LShoulder — narrow, twist locked.
+    // LShoulder
     { min: { x: -25, y: -10, z: -25 }, max: { x: 25, y: 10, z: 25 } },
-    // LHand1 — elbow hinge (mirrored direction), strict.
+    // LHand1 - elbow
     {
         min: { x: 0, y: 0, z: 0 },
         max: { x: 30,    y: 0, z: 0 },
         hingeAxis: { x: 1, y: 0, z: 0 },
     },
-    // LHand2 — wrist.
+    // LHand2 - wrist
     { min: { x: -55, y: -50, z: -25 }, max: { x: 55, y: 50, z: 25 } },
     null,
 ];
 
-// ---------------------------------------------------------------------------
-// Boilerplate (input, app, light) — unchanged
-// ---------------------------------------------------------------------------
 const canvas: any = document.createElement('canvas');
 document.body.appendChild(canvas);
 document.addEventListener('contextmenu', event => event.preventDefault());
@@ -134,64 +138,129 @@ light.addComponent('light', {
 light.setEulerAngles(45, 45, 0);
 app.root.addChild(light);
 
-// ---------------------------------------------------------------------------
-// Look (mouse) — only rotates the head; arm IK happens in the update loop.
-// ---------------------------------------------------------------------------
 let eulerX = 0;
-let eulerYHead = 0;
+let aimYaw = 0;
+let bodyYaw = 0;
+let _bodyYawInit = false;
 
 window.addEventListener("mousemove", function (event) {
-    if (BUTTONS.MOUSE_LOCKED && headBone) {
+    if (BUTTONS.MOUSE_LOCKED) {
         eulerX -= event.movementY * CAMERA_SENSIVITY;
-        eulerYHead -= event.movementX * CAMERA_SENSIVITY;
-
-        eulerX = pc.math.clamp(eulerX, -20, 60);
-        eulerYHead = pc.math.clamp(eulerYHead, -40, 40);
-
-        headBone.setLocalEulerAngles(eulerX, 180 + eulerYHead, 0);
+        aimYaw -= event.movementX * CAMERA_SENSIVITY;
+        eulerX = pc.math.clamp(eulerX, -40, 60);
     }
 });
 
-// ---------------------------------------------------------------------------
-// Bodycam gun-hold target + sway + bob
-// ---------------------------------------------------------------------------
+function updateBodyAndHeadRotation(deltaTime: number) {
+    if (!playerEntity || !headBone) return;
+
+    if (!_bodyYawInit) {
+        bodyYaw = aimYaw;
+        _bodyYawInit = true;
+    }
+
+    if (!_turnRateInit) {
+        _prevAimYaw = aimYaw;
+        _turnRateInit = true;
+    }
+    const instantRate = deltaTime > 0 ? (aimYaw - _prevAimYaw) / deltaTime : 0;
+    _prevAimYaw = aimYaw;
+    const tr = 1 - Math.exp(-TURN_RATE_RESPONSE * deltaTime);
+    _smoothedTurnRate += (instantRate - _smoothedTurnRate) * tr;
+
+    const turning = Math.abs(_smoothedTurnRate) > TURN_ACTIVE_THRESHOLD;
+
+    if (turning && Math.abs(_smoothedTurnRate) > Math.abs(_peakTurnRate)) {
+        _peakTurnRate = _smoothedTurnRate;
+    }
+
+    if (_wasTurning && !turning) {
+        const sign = Math.sign(_peakTurnRate) || 1;
+        const intensity = pc.math.clamp(
+            Math.abs(_peakTurnRate) / TURN_REFERENCE_RATE,
+            TURN_INTENSITY_MIN, 1
+        );
+        const variability = 0.75 + 0.25 * Math.random();
+        _restBiasTargetRight = -sign * intensity * variability * WEAPON_REST_JITTER_RIGHT;
+        _restBiasTargetUp    = (Math.random() * 2 - 1) * WEAPON_REST_JITTER_UP;
+        _peakTurnRate = 0;
+    }
+    _wasTurning = turning;
+
+    const rb = 1 - Math.exp(-REST_BIAS_RESPONSE * deltaTime);
+    _restBiasRight += (_restBiasTargetRight - _restBiasRight) * rb;
+    _restBiasUp    += (_restBiasTargetUp    - _restBiasUp)    * rb;
+
+    {
+        const delta = aimYaw - bodyYaw;
+        const tFast = 1 - Math.exp(-BODY_BOUNDARY_RESPONSE * deltaTime);
+        if (delta > HEAD_YAW_LIMIT) {
+            bodyYaw += ((aimYaw - HEAD_YAW_LIMIT) - bodyYaw) * tFast;
+        } else if (delta < -HEAD_YAW_LIMIT) {
+            bodyYaw += ((aimYaw + HEAD_YAW_LIMIT) - bodyYaw) * tFast;
+        }
+    }
+
+    const t = 1 - Math.exp(-BODY_ROT_RESPONSE * deltaTime);
+    bodyYaw += (aimYaw - bodyYaw) * t;
+
+    playerEntity.setLocalEulerAngles(0, bodyYaw, 0);
+
+    const headYaw = pc.math.clamp(aimYaw - bodyYaw, -HEAD_YAW_LIMIT, HEAD_YAW_LIMIT);
+    headBone.setLocalEulerAngles(eulerX, 180 + headYaw, 0);
+}
+
 const _tmpVec = new pc.Vec3();
 const _akTargetPos = new pc.Vec3();
 const _akTargetRot = new pc.Quat();
-const _akCurrentPos = new pc.Vec3();
-const _akCurrentRot = new pc.Quat();
+const _akTargetLocalPos = new pc.Vec3();
+const _akTargetLocalRot = new pc.Quat();
+const _akCurrentLocalPos = new pc.Vec3();
+const _akCurrentLocalRot = new pc.Quat();
+const _parentInv = new pc.Mat4();
+const _parentRotInv = new pc.Quat();
 const _gunFix = new pc.Quat();
-const _smoothedCameraRot = new pc.Quat();
+const _gunLean = new pc.Quat();
+const _prevPlayerPos = new pc.Vec3();
+const _rawPlayerVel = new pc.Vec3();
+const _smoothedPlayerVel = new pc.Vec3();
+const _weaponVel = new pc.Vec3();
+const _inertiaLocal = new pc.Vec3();
+const _inertiaWorld = new pc.Vec3();
+const _playerRotInv = new pc.Quat();
+let _inertiaInit = false;
 let _akInit = false;
-let _camRotInit = false;
+let cameraYaw = 0;
+let cameraPitch = 0;
+let _cameraYawInit = false;
+let _cameraPitchInit = false;
+let _prevAimYaw = 0;
+let _smoothedTurnRate = 0;
+let _turnRateInit = false;
+let _wasTurning = false;
+let _peakTurnRate = 0;
+let _bobAmp = 0;
+let _bobRoll = 0;
+let _restBiasTargetRight = 0;
+let _restBiasTargetUp = 0;
+let _restBiasRight = 0;
+let _restBiasUp = 0;
 let _bobTime = 0;
 let _baseCameraLocal: pc.Vec3 | null = null;
 
-// IK blend-in: when the AK first becomes available, ramp the IK target from
-// the bind-pose hand position to the actual gun grip over IK_BLEND_DURATION
-// seconds. Prevents the one-frame snap that breaks the elbow on spawn.
-
-
-// Bodycam-style gun follow:
-//  - AK position = camera position + camera-local offset (right/up/forward)
-//  - AK rotation = camera rotation × fixed barrel-axis fix
-// Both smoothed independently with framerate-independent exponential lerp.
-// slerp uses the shortest arc → no flipping, no teleporting.
-// Active weapon — switch this to AKEntity / AKHolder etc. to drive the AK instead.
 function activeWeapon(): pc.Entity | undefined { return glockEntity; }
 function activeWeaponHolder(): pc.GraphNode | undefined { return glockHolder; }
 
 function updateGunFollow(deltaTime: number) {
     const w = activeWeapon();
-    if (!w || !headBone) return;
+    if (!w || !headBone || !playerEntity) return;
 
-    // Use HEAD (instant aim) as reference, NOT camera (which lags). This is
-    // the key to "arms move first": gun follows head → arms follow gun → all
-    // are snappy. Camera meanwhile slerps separately and trails.
+    if (w.parent !== playerEntity) playerEntity.addChild(w);
+
     _akTargetPos.copy(headBone.getPosition());
-    _tmpVec.copy(headBone.right).mulScalar(WEAPON_CAM_OFFSET.right);     _akTargetPos.add(_tmpVec);
-    _tmpVec.copy(headBone.up).mulScalar(WEAPON_CAM_OFFSET.up);           _akTargetPos.add(_tmpVec);
-    _tmpVec.copy(headBone.forward).mulScalar(WEAPON_CAM_OFFSET.forward); _akTargetPos.add(_tmpVec);
+    _tmpVec.copy(headBone.right).mulScalar(WEAPON_CAM_OFFSET.right + _restBiasRight); _akTargetPos.add(_tmpVec);
+    _tmpVec.copy(headBone.up).mulScalar(WEAPON_CAM_OFFSET.up + _restBiasUp);          _akTargetPos.add(_tmpVec);
+    _tmpVec.copy(headBone.forward).mulScalar(WEAPON_CAM_OFFSET.forward);              _akTargetPos.add(_tmpVec);
 
     _gunFix.setFromEulerAngles(
         GUN_BARREL_FIX_EULER.x,
@@ -200,34 +269,98 @@ function updateGunFollow(deltaTime: number) {
     );
     _akTargetRot.mul2(headBone.getRotation(), _gunFix);
 
+    _parentInv.copy(playerEntity.getWorldTransform()).invert();
+    _parentInv.transformPoint(_akTargetPos, _akTargetLocalPos);
+    _parentRotInv.copy(playerEntity.getRotation()).invert();
+    _akTargetLocalRot.mul2(_parentRotInv, _akTargetRot);
+
+    const leanYaw = pc.math.clamp(
+        _smoothedTurnRate * WEAPON_LEAN_GAIN,
+        -WEAPON_LEAN_MAX, WEAPON_LEAN_MAX
+    );
+    _gunLean.setFromEulerAngles(0, leanYaw, 0);
+    _akTargetLocalRot.mul2(_gunLean, _akTargetLocalRot);
+
     if (!_akInit) {
-        _akCurrentPos.copy(_akTargetPos);
-        _akCurrentRot.copy(_akTargetRot);
+        _akCurrentLocalPos.copy(_akTargetLocalPos);
+        _akCurrentLocalRot.copy(_akTargetLocalRot);
         _akInit = true;
     }
 
     const tPos = 1 - Math.exp(-WEAPON_POS_RESPONSE * deltaTime);
     const tRot = 1 - Math.exp(-WEAPON_ROT_RESPONSE * deltaTime);
-    _akCurrentPos.lerp(_akCurrentPos, _akTargetPos, tPos);
-    _akCurrentRot.slerp(_akCurrentRot, _akTargetRot, tRot);
+    _akCurrentLocalPos.lerp(_akCurrentLocalPos, _akTargetLocalPos, tPos);
+    _akCurrentLocalRot.slerp(_akCurrentLocalRot, _akTargetLocalRot, tRot);
 
-    w.setPosition(_akCurrentPos);
-    w.setRotation(_akCurrentRot);
+    const dt = Math.max(deltaTime, 1e-6);
+    const curPos = playerEntity.getPosition();
+    if (!_inertiaInit) {
+        _prevPlayerPos.copy(curPos);
+        _inertiaInit = true;
+    }
+    _rawPlayerVel.sub2(curPos, _prevPlayerPos).mulScalar(1 / dt);
+    _prevPlayerPos.copy(curPos);
+
+    const tIn = 1 - Math.exp(-WEAPON_INERTIA_INPUT_RESPONSE * deltaTime);
+    _smoothedPlayerVel.lerp(_smoothedPlayerVel, _rawPlayerVel, tIn);
+
+    const tInert = 1 - Math.exp(-WEAPON_INERTIA_RESPONSE * deltaTime);
+    _weaponVel.lerp(_weaponVel, _smoothedPlayerVel, tInert);
+
+    _inertiaWorld.sub2(_smoothedPlayerVel, _weaponVel).mulScalar(-WEAPON_INERTIA_GAIN);
+    _playerRotInv.copy(playerEntity.getRotation()).invert();
+    _playerRotInv.transformVector(_inertiaWorld, _inertiaLocal);
+
+    _tmpVec.copy(_akCurrentLocalPos).add(_inertiaLocal);
+    w.setLocalPosition(_tmpVec);
+    w.setLocalRotation(_akCurrentLocalRot);
 }
 
 function updateCameraLag(deltaTime: number) {
     if (!headBone) return;
-    const aimRot = headBone.getRotation();
-    if (!_camRotInit) {
-        _smoothedCameraRot.copy(aimRot);
-        _camRotInit = true;
+
+    if (!_cameraYawInit) {
+        cameraYaw = aimYaw;
+        _cameraYawInit = true;
     }
+    if (!_cameraPitchInit) {
+        cameraPitch = eulerX;
+        _cameraPitchInit = true;
+    }
+
+    {
+        const delta = aimYaw - cameraYaw;
+        const tFast = 1 - Math.exp(-CAMERA_BOUNDARY_RESPONSE * deltaTime);
+        if (delta > CAMERA_YAW_LIMIT) {
+            cameraYaw += ((aimYaw - CAMERA_YAW_LIMIT) - cameraYaw) * tFast;
+        } else if (delta < -CAMERA_YAW_LIMIT) {
+            cameraYaw += ((aimYaw + CAMERA_YAW_LIMIT) - cameraYaw) * tFast;
+        }
+    }
+    {
+        const delta = eulerX - cameraPitch;
+        const tFast = 1 - Math.exp(-CAMERA_BOUNDARY_RESPONSE * deltaTime);
+        if (delta > CAMERA_PITCH_LIMIT) {
+            cameraPitch += ((eulerX - CAMERA_PITCH_LIMIT) - cameraPitch) * tFast;
+        } else if (delta < -CAMERA_PITCH_LIMIT) {
+            cameraPitch += ((eulerX + CAMERA_PITCH_LIMIT) - cameraPitch) * tFast;
+        }
+    }
+
     const t = 1 - Math.exp(-CAMERA_ROT_RESPONSE * deltaTime);
-    _smoothedCameraRot.slerp(_smoothedCameraRot, aimRot, t);
-    camera.setRotation(_smoothedCameraRot);
+    cameraYaw   += (aimYaw - cameraYaw)   * t;
+    cameraPitch += (eulerX - cameraPitch) * t;
+
+    const camRot = new pc.Quat();
+    camRot.setFromEulerAngles(cameraPitch, 180 + cameraYaw, 0);
+    camera.setRotation(camRot);
+
+    if (_bobRoll !== 0) camera.rotateLocal(0, 0, _bobRoll);
 }
 
 app.on('update', function (deltaTime) {
+    updateBodyAndHeadRotation(deltaTime);
+
     // Movement
     let moving = false;
     if (BUTTONS.W_ACTIVE) {
@@ -251,19 +384,24 @@ app.on('update', function (deltaTime) {
         moving = true;
     }
 
-    //if (camera.parent && headBone) {
-    //    if (!_baseCameraLocal) _baseCameraLocal = camera.getLocalPosition().clone();
-    //    if (moving) _bobTime += deltaTime * BOB_FREQ;
-    //    // Decay bob amplitude when not moving so it eases out.
-    //    const amp = moving ? 1 : Math.max(0, 1 - deltaTime * 5);
-    //    const bobY = Math.sin(_bobTime * 2) * BOB_AMOUNT_V * amp;
-    //    const bobX = Math.sin(_bobTime) * BOB_AMOUNT_H * amp;
-    //    camera.setLocalPosition(
-    //        _baseCameraLocal.x + bobX,
-    //        _baseCameraLocal.y + bobY,
-    //        _baseCameraLocal.z
-    //    );
-    //}
+    if (camera.parent && headBone) {
+        if (!_baseCameraLocal) _baseCameraLocal = camera.getLocalPosition().clone();
+
+        const ampT = 1 - Math.exp(-BOB_AMP_RESPONSE * deltaTime);
+        _bobAmp += ((moving ? 1 : 0) - _bobAmp) * ampT;
+
+        if (_bobAmp > 0.001) _bobTime += deltaTime * BOB_FREQ;
+
+        const bobY = Math.sin(_bobTime * 2) * BOB_AMOUNT_V * _bobAmp;
+        const bobX = Math.sin(_bobTime)     * BOB_AMOUNT_H * _bobAmp;
+        _bobRoll  = Math.cos(_bobTime)      * BOB_ROLL_AMOUNT * _bobAmp;
+
+        camera.setLocalPosition(
+            _baseCameraLocal.x + bobX,
+            _baseCameraLocal.y + bobY,
+            _baseCameraLocal.z
+        );
+    }
 
     updateGunFollow(deltaTime);
 

@@ -110,9 +110,9 @@ akAsset.ready((asset) => {
     const akEntity = asset.resource.instantiateRenderEntity();
     akEntity.name = "ak";
 
-    // AK lives in world space (NOT child of RHandWrist) — otherwise CCD
-    // rotating the wrist would move AK between our smoothing updates and
-    // create jitter while walking. updateGunFollow drives its world transform.
+    // updateGunFollow reparents the active weapon under playerEntity on the
+    // first frame and drives its LOCAL transform — keeps the gun glued to the
+    // body during strafes while still smoothing aim independently of arm IK.
     //app.root.addChild(akEntity);
     akEntity.setLocalScale(1, 1, 1);
 

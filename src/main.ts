@@ -1,9 +1,8 @@
 import * as pc from "playcanvas"
 import { app, camera } from "./world.ts"
 
-import playerURL from "../public/player1.glb?url";
+import playerURL from "../public/player.glb?url";
 import akURL from "../public/AK.glb?url";
-import glockURL from "../public/glock.glb?url";
 
 const playerAsset = new pc.Asset("playerModel", "container", {
     url: playerURL
@@ -19,44 +18,51 @@ const akAsset = new pc.Asset("akModel", "container", {
 app.assets.add(akAsset);
 app.assets.load(akAsset);
 
-const glockAsset = new pc.Asset("glockModel", "container", {
-    url: glockURL
-});
+const FINGER_BONES = [
+    'LWrist', 'LWrist1', 'LWrist2', 'LWrist3', 'LWrist4',
+    'LFinger11', 'LFinger21', 'LFinger31', 'LFinger41', 'LFinger51',
+    'LFinger12', 'LFinger22', 'LFinger32', 'LFinger42', 'LFinger52',
+    'LFinger23', 'LFinger33', 'LFinger43', 'LFinger53',
 
-app.assets.add(glockAsset);
-app.assets.load(glockAsset);
+    'RWrist', 'RWrist1', 'RWrist2', 'RWrist3', 'RWrist4',
+    'RFinger11', 'RFinger21', 'RFinger31', 'RFinger41', 'RFinger51',
+    'RFinger12', 'RFinger22', 'RFinger32', 'RFinger42', 'RFinger52',
+    'RFinger23', 'RFinger33', 'RFinger43', 'RFinger53',
+]
 
-
+const fingerGraph = {
+    layers: [{
+        name: 'fingers',
+        states: [
+            { name: 'START' },
+            { name: 'grip', speed: 1, loop: true },
+        ],
+        transitions: [
+            { from: 'START', to: 'grip' },
+        ],
+    }],
+    parameters: {},
+};
 
 export let playerEntity: pc.Entity;
-export let RHandWrist: any, RHandElbow: any;
 export let headBone: any;
-// Bone the camera is attached to (Bodycam: chest, not head).
-export let cameraAnchor: any;
+export let spine1Bone: any;
 
 export let AKEntity: pc.Entity;
 export let AKHolder: any;
 export let AKGrip: any;
 
-export let glockEntity: pc.Entity;
-export let glockHolder: any;
-
 export let leftArmChain: pc.GraphNode[] | null[], rightArmChain: pc.GraphNode[] | null[] = [];
-export let leftArmChainsLength: number[], rightArmChainsLength: number[];
-export let leftArmPoints: pc.Vec3[], rightArmPoints: pc.Vec3[];
 
-export let sPos: pc.Vec3;
 
 playerAsset.ready((asset) => {
     // @ts-ignore
     playerEntity = asset.resource.instantiateRenderEntity();
-    playerEntity.name = "player";
-    
     app.root.addChild(playerEntity);
     playerEntity.setPosition(0, 0, 0);
     playerEntity.setLocalScale(1, 1, 1);
-    RHandWrist = playerEntity.findByName("RHandController");
     headBone = playerEntity.findByName("Head");
+    spine1Bone = playerEntity.findByName("Spine1");
 
     // @ts-ignore
     leftArmChain = [
@@ -74,14 +80,30 @@ playerAsset.ready((asset) => {
         playerEntity.findByName("RHandController")
     ];
 
-    // RHandController was authored as a child of the player root, so rotating
-    // arm bones does not move it. Reparent it under RHand2 so CCD IK can converge.
+    const anim = playerEntity.addComponent('anim', { activate: true, speed: 1 }) as pc.AnimComponent;
+    anim.loadStateGraph(new pc.AnimStateGraph(fingerGraph));
+
+    const mask: Record<string, boolean> = {};
+    for (const boneName of FINGER_BONES) {
+        const bone = playerEntity.findByName(boneName);
+        if (bone) mask[(bone as any).path] = true;
+    }
+    anim.baseLayer!.mask = mask;
+
+    const anims = (playerAsset.resource as any).animations as pc.Asset[];
+    const gripAsset = anims.find(a => (a.resource as any)?._name === 'grip_ak');
+    if (gripAsset) {
+        // @ts-ignore
+        anim.baseLayer!.assignAnimation('grip', gripAsset.resource);
+        anim.baseLayer!.transition('grip', 0);
+    }
+
     const rHand2 = rightArmChain[2] as pc.GraphNode;
     const rHandCtrl = rightArmChain[3] as pc.GraphNode;
     if (rHand2 && rHandCtrl && rHandCtrl.parent !== rHand2) {
         const worldPos = rHandCtrl.getPosition().clone();
         const worldRot = rHandCtrl.getRotation().clone();
-        rHand2.addChild(rHandCtrl); // removes from old parent
+        rHand2.addChild(rHandCtrl);
         rHandCtrl.setPosition(worldPos);
         rHandCtrl.setRotation(worldRot);
     }
@@ -91,57 +113,28 @@ playerAsset.ready((asset) => {
     if (lHand2 && lHandCtrl && lHandCtrl.parent !== lHand2) {
         const worldPos = lHandCtrl.getPosition().clone();
         const worldRot = lHandCtrl.getRotation().clone();
-        lHand2.addChild(lHandCtrl); // removes from old parent
+        lHand2.addChild(lHandCtrl);
         lHandCtrl.setPosition(worldPos);
         lHandCtrl.setRotation(worldRot);
     }
 
-    cameraAnchor = headBone;
-    cameraAnchor.addChild(camera);
-    const pos = headBone!.getPosition();
+    headBone.addChild(camera);
+    const pos = headBone.getPosition();
     camera.setPosition(pos.x, pos.y + 0.2, pos.z);
     const head = playerEntity.findByName("PlayerHead");
-    head!.enabled = false
-
+    if (head) head.enabled = false;
 });
 
 akAsset.ready((asset) => {
-  // @ts-ignore
+    // @ts-ignore
     const akEntity = asset.resource.instantiateRenderEntity();
     akEntity.name = "ak";
-
-    // updateGunFollow reparents the active weapon under playerEntity on the
-    // first frame and drives its LOCAL transform — keeps the gun glued to the
-    // body during strafes while still smoothing aim independently of arm IK.
-    //app.root.addChild(akEntity);
-    akEntity.setLocalScale(1, 1, 1);
+    app.root.addChild(akEntity);
+    akEntity.setLocalScale(1.1, 1.1, 1.1);
 
     AKEntity = akEntity;
     AKHolder = akEntity.findByName("Holder");
     AKGrip = akEntity.findByName("Grip");
-
-    // Debug: dump every descendant of the AK so we can see the actual
-    // node names authored in the GLB. If "Grip" isn't found, look at the
-    // log and use whatever the real grip-marker is called.
-    console.log("[AK] children:");
-    const walk = (n: pc.GraphNode, d: number) => {
-        console.log(" ".repeat(d * 2) + "- " + n.name);
-        for (const c of n.children) walk(c, d + 1);
-    };
-    walk(akEntity, 0);
-    console.log("[AK] AKHolder:", AKHolder ? AKHolder.name : "NOT FOUND");
-    console.log("[AK] AKGrip:", AKGrip ? AKGrip.name : "NOT FOUND — this is the bug");
-});
-
-glockAsset.ready((asset) => {
-  // @ts-ignore
-    const ge = asset.resource.instantiateRenderEntity();
-    ge.name = "glock";
-    app.root.addChild(ge);
-    ge.setLocalScale(1.2, 1.2, 1.2);
-
-    glockEntity = ge;
-    glockHolder = ge.findByName("holder")
 });
 
 const material = new pc.StandardMaterial();
@@ -159,4 +152,15 @@ plane.addComponent('render', {
 app.root.addChild(plane);
 plane.setPosition(0, 0, 0);
 plane.setLocalScale(10, 10, 10);
+
+const wall = new pc.Entity('wall')
+wall.addComponent('model', {
+    type: 'box'
+});
+wall.addComponent('render', {
+    material: material
+});
+app.root.addChild(wall);
+wall.setPosition(0, 0, 0);
+wall.setLocalScale(10, 10, 10);
 

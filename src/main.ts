@@ -1,8 +1,27 @@
 import * as pc from "playcanvas"
 import { app, camera } from "./world.ts"
+import { setShellTemplate } from "./shells.ts"
 
 import playerURL from "../public/player.glb?url";
 import akURL from "../public/AK.glb?url";
+import shellURL from "../public/Shell.glb?url";
+
+import { particleAsset, initMuzzleFlash } from "./particles.ts";
+
+app.assets.add(particleAsset);
+app.assets.load(particleAsset);
+
+let _akForMuzzle: pc.Entity | null = null;
+let _muzzleTexReady = false;
+function tryInitMuzzleFlash() {
+    if (_akForMuzzle && _muzzleTexReady) {
+        initMuzzleFlash(_akForMuzzle, particleAsset.resource as pc.Texture);
+    }
+}
+particleAsset.ready(() => {
+    _muzzleTexReady = true;
+    tryInitMuzzleFlash();
+});
 
 const playerAsset = new pc.Asset("playerModel", "container", {
     url: playerURL
@@ -17,6 +36,17 @@ const akAsset = new pc.Asset("akModel", "container", {
 
 app.assets.add(akAsset);
 app.assets.load(akAsset);
+
+const shellAsset = new pc.Asset("shellModel", "container", {
+    url: shellURL
+});
+
+app.assets.add(shellAsset);
+app.assets.load(shellAsset);
+
+shellAsset.ready((asset) => {
+    setShellTemplate(asset.resource);
+});
 
 const FINGER_BONES = [
     'LWrist', 'LWrist1', 'LWrist2', 'LWrist3', 'LWrist4',
@@ -135,6 +165,9 @@ akAsset.ready((asset) => {
     AKEntity = akEntity;
     AKHolder = akEntity.findByName("Holder");
     AKGrip = akEntity.findByName("Grip");
+
+    _akForMuzzle = akEntity;
+    tryInitMuzzleFlash();
 });
 
 const material = new pc.StandardMaterial();
@@ -151,7 +184,7 @@ plane.addComponent('render', {
 });
 app.root.addChild(plane);
 plane.setPosition(0, 0, 0);
-plane.setLocalScale(10, 10, 10);
+plane.setLocalScale(100, 100, 100);
 
 const wall = new pc.Entity('wall')
 wall.addComponent('model', {

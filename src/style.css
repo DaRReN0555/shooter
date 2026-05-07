@@ -4,3 +4,39 @@
   overflow: hidden;
   cursor: hidden;
 }
+
+#ammo-ui {
+  position: fixed;
+  right: 32px;
+  bottom: 24px;
+  font-family: "Consolas", "Menlo", monospace;
+  color: #fff;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+  user-select: none;
+  letter-spacing: 1px;
+}
+
+#ammo-mag {
+  font-size: 56px;
+  font-weight: 700;
+}
+
+#ammo-sep {
+  font-size: 32px;
+  margin: 0 6px;
+  opacity: 0.6;
+}
+
+#ammo-reserve {
+  font-size: 32px;
+  opacity: 0.75;
+}
+
+#ammo-ui.reloading #ammo-mag {
+  color: #ff8a3d;
+}
+
+#ammo-ui.empty #ammo-mag {
+  color: #ff4d4d;
+}

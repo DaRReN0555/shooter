@@ -10,6 +10,7 @@ export const BUTTONS = {
     D_ACTIVE: false,
     Q_ACTIVE: false,
     E_ACTIVE: false,
+    R_ACTIVE: false,
 }
 
 export const CAMERA_SENSIVITY = 0.3

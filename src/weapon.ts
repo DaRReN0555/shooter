@@ -2,6 +2,12 @@ import * as pc from "playcanvas";
 import { BUTTONS } from "./constants.ts";
 import { playerEntity, headBone, AKEntity } from "./main.ts";
 import { app } from "./world.ts";
+import { currentWeapon, startReload, tickReload } from "./weapons.ts";
+import { spawnShell } from "./shells.ts";
+import { playMuzzleFlash } from "./particles.ts";
+
+const SHELL_SPAWN_OFFSET_RIGHT = -0.001;
+const SHELL_SPAWN_OFFSET_UP = 0.02;
 
 const WEAPON_HIP_OFFSET = { right: 0.0, up: 0.05, forward: 0.8 };
 const WEAPON_AIM_OFFSET = { right: 0.0055, up: 0.3, forward: 0.72 };
@@ -21,7 +27,6 @@ const WEAPON_INERTIA_GAIN = 0.05;
 const WEAPON_INERTIA_INPUT_RESPONSE = 3;
 const WEAPON_INERTIA_RESPONSE = 7;
 
-const FIRE_RATE_INTERVAL = 0.12;
 const SHUTTER_RECOIL_DISTANCE = 0.04;
 const SHUTTER_RECOIL_AXIS = { x: 0, y: 0, z: -2.6 };
 const SHUTTER_BACK_TIME = 0.025;
@@ -39,6 +44,12 @@ const RECOIL_AIM_FACTOR = 0.4;
 
 const RECOIL_PIVOT_OFFSET_HIP = { x: 0, y: 0, z: -0.5 };
 const RECOIL_PIVOT_OFFSET_AIM = { x: 0, y: 0, z: -0.65 };
+
+const DRY_FIRE_COOLDOWN = 0.25;
+const DRY_FIRE_WEAPON_BACK = 0.3;
+const DRY_FIRE_WEAPON_PITCH = 35;
+const DRY_FIRE_WEAPON_ROLL = 8;
+const DRY_FIRE_WEAPON_YAW = 6;
 
 const _tmpVec = new pc.Vec3();
 const _akTargetPos = new pc.Vec3();
@@ -58,6 +69,8 @@ const _shutterTmpPos = new pc.Vec3();
 let _shutterRestInit = false;
 let _shutterCycleTime = Infinity;
 let _fireCooldown = 0;
+let _dryCooldown = 0;
+let _wasLeftDown = false;
 
 let _recoilWeaponBack = 0,    _recoilWeaponBackV = 0;
 let _recoilWeaponPitch = 0,   _recoilWeaponPitchV = 0;
@@ -69,6 +82,29 @@ const _recoilRotQuat = new pc.Quat();
 const _pivotLocal = new pc.Vec3();
 const _pivotBefore = new pc.Vec3();
 const _pivotAfter = new pc.Vec3();
+
+const _ammoMagEl = typeof document !== "undefined" ? document.getElementById("ammo-mag") : null;
+const _ammoReserveEl = typeof document !== "undefined" ? document.getElementById("ammo-reserve") : null;
+const _ammoUiEl = typeof document !== "undefined" ? document.getElementById("ammo-ui") : null;
+let _lastAmmoShown = -1;
+let _lastReloadShown = false;
+
+function updateAmmoUi() {
+    if (!_ammoMagEl || !_ammoUiEl) return;
+    const w = currentWeapon;
+    if (w.ammoInMag !== _lastAmmoShown) {
+        _ammoMagEl.textContent = w.isReloading ? "--" : String(w.ammoInMag);
+        _lastAmmoShown = w.ammoInMag;
+    }
+    if (w.isReloading !== _lastReloadShown) {
+        _ammoUiEl.classList.toggle("reloading", w.isReloading);
+        if (w.isReloading) _ammoMagEl.textContent = "--";
+        else _ammoMagEl.textContent = String(w.ammoInMag);
+        _lastReloadShown = w.isReloading;
+    }
+    _ammoUiEl.classList.toggle("empty", !w.isReloading && w.ammoInMag === 0);
+    if (_ammoReserveEl) _ammoReserveEl.textContent = String(w.magSize);
+}
 
 const _prevPlayerPos = new pc.Vec3();
 const _rawPlayerVel = new pc.Vec3();
@@ -94,7 +130,7 @@ export function updateGunFollow(deltaTime: number, smoothedTurnRate: number, res
 
     if (w.parent !== app.root) app.root.addChild(w);
 
-    const aiming = BUTTONS.MOUSE_LOCKED && BUTTONS.MOUSE_RIGHT_ACTIVE;
+    const aiming = BUTTONS.MOUSE_LOCKED && BUTTONS.MOUSE_RIGHT_ACTIVE && !currentWeapon.isReloading;
     const targetOffset = aiming ? WEAPON_AIM_OFFSET : WEAPON_HIP_OFFSET;
     const tAim = 1 - Math.exp(-WEAPON_AIM_RESPONSE * deltaTime);
     WEAPON_CAM_OFFSET.right   += (targetOffset.right   - WEAPON_CAM_OFFSET.right)   * tAim;
@@ -205,10 +241,44 @@ export function updateShooting(deltaTime: number) {
 
     _fireCooldown = Math.max(0, _fireCooldown - deltaTime);
 
+    tickReload(currentWeapon, deltaTime);
+
+    if (BUTTONS.R_ACTIVE) startReload(currentWeapon);
+
     const wantFire = BUTTONS.MOUSE_LOCKED && BUTTONS.MOUSE_LEFT_ACTIVE;
-    if (wantFire && _fireCooldown === 0) {
+    const canFire = !currentWeapon.isReloading && currentWeapon.ammoInMag > 0;
+
+    _dryCooldown = Math.max(0, _dryCooldown - deltaTime);
+    const leftEdge = wantFire && !_wasLeftDown;
+    _wasLeftDown = wantFire;
+
+    if (leftEdge && !currentWeapon.isReloading && currentWeapon.ammoInMag === 0 && _dryCooldown === 0) {
+        _dryCooldown = DRY_FIRE_COOLDOWN;
+        const rand = () => Math.random() * 2 - 1;
+        _recoilWeaponBackV  += DRY_FIRE_WEAPON_BACK;
+        _recoilWeaponPitchV += DRY_FIRE_WEAPON_PITCH;
+        _recoilWeaponRollV  += rand() * DRY_FIRE_WEAPON_ROLL;
+        _recoilWeaponYawV   += rand() * DRY_FIRE_WEAPON_YAW;
+    }
+
+    if (wantFire && _fireCooldown === 0 && canFire) {
+        currentWeapon.ammoInMag -= 1;
         _shutterCycleTime = 0;
-        _fireCooldown = FIRE_RATE_INTERVAL;
+        _fireCooldown = currentWeapon.fireRate;
+
+        const akRight = AKEntity.right;
+        const akUp = AKEntity.up;
+        const akForward = AKEntity.forward;
+        const shutterPos = shutter.getPosition();
+        const ejectSign = Math.sign(SHELL_SPAWN_OFFSET_RIGHT) || 1;
+        const _shellPos = new pc.Vec3(
+            shutterPos.x + akRight.x * SHELL_SPAWN_OFFSET_RIGHT + akUp.x * SHELL_SPAWN_OFFSET_UP,
+            shutterPos.y + akRight.y * SHELL_SPAWN_OFFSET_RIGHT + akUp.y * SHELL_SPAWN_OFFSET_UP,
+            shutterPos.z + akRight.z * SHELL_SPAWN_OFFSET_RIGHT + akUp.z * SHELL_SPAWN_OFFSET_UP
+        );
+        const ejectDir = new pc.Vec3(akRight.x * ejectSign, akRight.y * ejectSign, akRight.z * ejectSign);
+        spawnShell(_shellPos, ejectDir, akForward.clone(), AKEntity.getRotation().clone(), _smoothedPlayerVel);
+        playMuzzleFlash();
 
         const aiming = BUTTONS.MOUSE_RIGHT_ACTIVE;
         const k = aiming ? RECOIL_AIM_FACTOR : 1;
@@ -250,4 +320,6 @@ export function updateShooting(deltaTime: number) {
         _shutterRestPos.z + SHUTTER_RECOIL_AXIS.z * d
     );
     shutter.setLocalPosition(_shutterTmpPos);
+
+    updateAmmoUi();
 }

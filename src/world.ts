@@ -3,6 +3,8 @@ import { BUTTONS, CAMERA_SENSIVITY, MOVE_SPEED } from "./constants.ts"
 import { playerEntity, headBone, spine1Bone } from "./main.ts";
 import { updateGunFollow, updateShooting, getRecoilCamPitch, getRecoilCamYaw } from "./weapon.ts";
 import { updateArmsIK } from "./arms.ts";
+import { updateShells } from "./shells.ts";
+import { currentWeapon } from "./weapons.ts";
 
 const CAMERA_FOV = 90;
 
@@ -12,10 +14,10 @@ const BOB_ROLL_AMOUNT = 0.8;
 const BOB_FREQ = 9.0;
 const BOB_AMP_RESPONSE = 6;
 
-const FREE_AIM_LEFT_LIMIT = 42;
-const FREE_AIM_RIGHT_LIMIT = 42;
+const FREE_AIM_LEFT_LIMIT = 32;
+const FREE_AIM_RIGHT_LIMIT = 32;
 const FREE_AIM_UP_LIMIT = 35;
-const FREE_AIM_DOWN_LIMIT = 10;
+const FREE_AIM_DOWN_LIMIT = 5;
 const CAMERA_BARRIER_RESPONSE = 6;
 
 const TURN_RATE_RESPONSE = 10;
@@ -28,7 +30,7 @@ const WEAPON_REST_JITTER_UP    = 0.01;
 const REST_BIAS_RESPONSE = 2.5;
 
 const LEAN_ANGLE = 30;
-const LEAN_RESPONSE = 5;
+const LEAN_RESPONSE = 3.5;
 
 const canvas: any = document.createElement('canvas');
 document.body.appendChild(canvas);
@@ -53,6 +55,7 @@ document.addEventListener('keydown', function(event) {
         case "KeyD": BUTTONS.D_ACTIVE = true; break;
         case "KeyQ": BUTTONS.Q_ACTIVE = true; break;
         case "KeyE": BUTTONS.E_ACTIVE = true; break;
+        case "KeyR": BUTTONS.R_ACTIVE = true; break;
     }
 });
 
@@ -64,6 +67,7 @@ document.addEventListener('keyup', function(event) {
         case "KeyD": BUTTONS.D_ACTIVE = false; break;
         case "KeyQ": BUTTONS.Q_ACTIVE = false; break;
         case "KeyE": BUTTONS.E_ACTIVE = false; break;
+        case "KeyR": BUTTONS.R_ACTIVE = false; break;
     }
 });
 
@@ -74,7 +78,8 @@ app.start();
 
 export const camera = new pc.Entity('camera');
 camera.addComponent('camera', {
-    clearColor: new pc.Color(0.05, 0.05, 0.06)
+    clearColor: new pc.Color(0.05, 0.05, 0.06),
+    nearClip: 0.01,
 });
 app.root.addChild(camera);
 camera.setPosition(0, 5, 10);
@@ -171,8 +176,8 @@ function updateAimAndBody(deltaTime: number) {
     if (!_cameraYawInit)   { cameraYaw = aimYaw;  _cameraYawInit = true; }
     if (!_cameraPitchInit) { cameraPitch = eulerX; _cameraPitchInit = true; }
 
-    const aiming = BUTTONS.MOUSE_LOCKED && BUTTONS.MOUSE_RIGHT_ACTIVE;
-    
+    const aiming = BUTTONS.MOUSE_LOCKED && BUTTONS.MOUSE_RIGHT_ACTIVE && !currentWeapon.isReloading;
+
     const leftBarrier  = aiming ? 0 : FREE_AIM_LEFT_LIMIT;
     const rightBarrier = aiming ? 0 : FREE_AIM_RIGHT_LIMIT;
     const upBarrier    = aiming ? 0 : FREE_AIM_UP_LIMIT;
@@ -242,7 +247,8 @@ app.on('update', function (deltaTime) {
     updateAimAndBody(deltaTime);
 
     let moving = false;
-    const flatForward = _moveDir.copy(playerEntity.forward);
+    let flatForward: pc.Vec3 = new pc.Vec3();
+    if (playerEntity) flatForward = _moveDir.copy(playerEntity.forward);
     flatForward.y = 0;
     if (flatForward.lengthSq() > 1e-8) flatForward.normalize();
     if (BUTTONS.W_ACTIVE) {
@@ -257,7 +263,8 @@ app.on('update', function (deltaTime) {
         );
         moving = true;
     }
-    const flatRight = _moveDir.copy(playerEntity.right);
+    let flatRight: pc.Vec3 = new pc.Vec3();
+    if (playerEntity) flatRight = _moveDir.copy(playerEntity.right);
     flatRight.y = 0;
     if (flatRight.lengthSq() > 1e-8) flatRight.normalize();
     if (BUTTONS.A_ACTIVE) {
@@ -295,5 +302,6 @@ app.on('update', function (deltaTime) {
     updateGunFollow(deltaTime, _smoothedTurnRate, _restBiasRight, _restBiasUp);
     updateShooting(deltaTime);
     updateArmsIK();
+    updateShells(deltaTime);
     updateCamera();
 });

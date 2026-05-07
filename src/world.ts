@@ -3,6 +3,8 @@ import { BUTTONS, CAMERA_SENSIVITY, MOVE_SPEED } from "./constants.ts"
 import { playerEntity, headBone, spine1Bone } from "./main.ts";
 import { updateGunFollow, updateShooting, getRecoilCamPitch, getRecoilCamYaw } from "./weapon.ts";
 import { updateArmsIK } from "./arms.ts";
+import { updateLegsIK, type LeadFoot } from "./legs.ts";
+import { updateImpacts } from "./impacts.ts";
 import { updateShells } from "./shells.ts";
 import { currentWeapon } from "./weapons.ts";
 
@@ -17,7 +19,7 @@ const BOB_AMP_RESPONSE = 6;
 const FREE_AIM_LEFT_LIMIT = 32;
 const FREE_AIM_RIGHT_LIMIT = 32;
 const FREE_AIM_UP_LIMIT = 35;
-const FREE_AIM_DOWN_LIMIT = 5;
+const FREE_AIM_DOWN_LIMIT = -10;
 const CAMERA_BARRIER_RESPONSE = 6;
 
 const TURN_RATE_RESPONSE = 10;
@@ -301,7 +303,24 @@ app.on('update', function (deltaTime) {
 
     updateGunFollow(deltaTime, _smoothedTurnRate, _restBiasRight, _restBiasUp);
     updateShooting(deltaTime);
+    let moveLocalX = 0;
+    let moveLocalZ = 0;
+    if (BUTTONS.W_ACTIVE) moveLocalZ += 1;
+    if (BUTTONS.S_ACTIVE) moveLocalZ -= 1;
+    if (BUTTONS.A_ACTIVE) moveLocalX += 1;
+    if (BUTTONS.D_ACTIVE) moveLocalX -= 1;
+    const moveLen = Math.hypot(moveLocalX, moveLocalZ);
+    if (moveLen > 0) {
+        moveLocalX /= moveLen;
+        moveLocalZ /= moveLen;
+    }
+
+    let leadFoot: LeadFoot = null;
+    if (moveLocalX < -0.5) leadFoot = "right";
+    else if (moveLocalX > 0.5) leadFoot = "left";
+    updateLegsIK(deltaTime, moving, leadFoot, moveLocalX, moveLocalZ, _smoothedTurnRate);
     updateArmsIK();
     updateShells(deltaTime);
+    updateImpacts(deltaTime);
     updateCamera();
 });

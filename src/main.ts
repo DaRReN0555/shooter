@@ -7,9 +7,22 @@ import akURL from "../public/AK.glb?url";
 import shellURL from "../public/Shell.glb?url";
 
 import { particleAsset, initMuzzleFlash } from "./particles.ts";
+import { holeAsset, smokeAsset, smokeNormalAsset, debrisAsset, debrisNormalAsset } from "./impacts.ts";
 
 app.assets.add(particleAsset);
 app.assets.load(particleAsset);
+
+app.assets.add(holeAsset);
+app.assets.load(holeAsset);
+
+app.assets.add(smokeAsset);
+app.assets.load(smokeAsset);
+app.assets.add(smokeNormalAsset);
+app.assets.load(smokeNormalAsset);
+app.assets.add(debrisAsset);
+app.assets.load(debrisAsset);
+app.assets.add(debrisNormalAsset);
+app.assets.load(debrisNormalAsset);
 
 let _akForMuzzle: pc.Entity | null = null;
 let _muzzleTexReady = false;
@@ -83,6 +96,7 @@ export let AKHolder: any;
 export let AKGrip: any;
 
 export let leftArmChain: pc.GraphNode[] | null[], rightArmChain: pc.GraphNode[] | null[] = [];
+export let leftLegChain: pc.GraphNode[] | null[] = [], rightLegChain: pc.GraphNode[] | null[] = [];
 
 
 playerAsset.ready((asset) => {
@@ -108,6 +122,22 @@ playerAsset.ready((asset) => {
         playerEntity.findByName("RHand1"),
         playerEntity.findByName("RHand2"),
         playerEntity.findByName("RHandController")
+    ];
+
+    // @ts-ignore
+    leftLegChain = [
+        playerEntity.findByName("LHip1"),
+        playerEntity.findByName("LHip"),
+        playerEntity.findByName("LShin"),
+        playerEntity.findByName("LLegController")
+    ];
+
+    // @ts-ignore
+    rightLegChain = [
+        playerEntity.findByName("RHip1"),
+        playerEntity.findByName("RHip"),
+        playerEntity.findByName("RShin"),
+        playerEntity.findByName("RLegController")
     ];
 
     const anim = playerEntity.addComponent('anim', { activate: true, speed: 1 }) as pc.AnimComponent;
@@ -146,6 +176,26 @@ playerAsset.ready((asset) => {
         lHand2.addChild(lHandCtrl);
         lHandCtrl.setPosition(worldPos);
         lHandCtrl.setRotation(worldRot);
+    }
+
+    const lShin = leftLegChain[2] as pc.GraphNode;
+    const lLegCtrl = leftLegChain[3] as pc.GraphNode;
+    if (lShin && lLegCtrl && lLegCtrl.parent !== lShin) {
+        const worldPos = lLegCtrl.getPosition().clone();
+        const worldRot = lLegCtrl.getRotation().clone();
+        lShin.addChild(lLegCtrl);
+        lLegCtrl.setPosition(worldPos);
+        lLegCtrl.setRotation(worldRot);
+    }
+
+    const rShin = rightLegChain[2] as pc.GraphNode;
+    const rLegCtrl = rightLegChain[3] as pc.GraphNode;
+    if (rShin && rLegCtrl && rLegCtrl.parent !== rShin) {
+        const worldPos = rLegCtrl.getPosition().clone();
+        const worldRot = rLegCtrl.getRotation().clone();
+        rShin.addChild(rLegCtrl);
+        rLegCtrl.setPosition(worldPos);
+        rLegCtrl.setRotation(worldRot);
     }
 
     headBone.addChild(camera);
@@ -197,3 +247,13 @@ app.root.addChild(wall);
 wall.setPosition(0, 0, 0);
 wall.setLocalScale(10, 10, 10);
 
+const wall2 = new pc.Entity('wall')
+wall2.addComponent('model', {
+    type: 'box'
+});
+wall2.addComponent('render', {
+    material: material
+});
+app.root.addChild(wall2);
+wall2.setPosition(10, 0, 10);
+wall2.setLocalScale(10, 10, 10);

@@ -3,11 +3,11 @@ import { CCD_IK, type JointLimit } from "./ccd-ik.ts";
 import { leftArmChain, rightArmChain, AKHolder, AKGrip } from "./main.ts";
 
 const RIGHT_ARM_LIMITS: (JointLimit | null)[] = [
-    { min: { x: -30, y: -60, z: -5 }, max: { x: 0, y: 0, z: 5 } },
+    { min: { x: -30, y: 0, z: -5 }, max: { x: 30, y: 60, z: 5 } },
     {
-        min: { x: 0,   y: 0, z: 0 },
-        max: { x: 130, y: 0, z: 0 },
-        hingeAxis: { x: 1, y: 0, z: 0 },
+        min: { x: 0, y: 0, z: 0 },
+        max: { x: 0, y: 0, z: 130 },
+        hingeAxis: { x: 0, y: 0, z: 1 },
     },
     { min: { x: -55, y: -50, z: -25 }, max: { x: 55, y: 50, z: 25 } },
     null,

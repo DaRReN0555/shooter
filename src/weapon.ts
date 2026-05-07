@@ -5,6 +5,7 @@ import { app } from "./world.ts";
 import { currentWeapon, startReload, tickReload } from "./weapons.ts";
 import { spawnShell } from "./shells.ts";
 import { playMuzzleFlash } from "./particles.ts";
+import { fireBullet } from "./bullets.ts";
 
 const SHELL_SPAWN_OFFSET_RIGHT = -0.001;
 const SHELL_SPAWN_OFFSET_UP = 0.02;
@@ -279,6 +280,7 @@ export function updateShooting(deltaTime: number) {
         const ejectDir = new pc.Vec3(akRight.x * ejectSign, akRight.y * ejectSign, akRight.z * ejectSign);
         spawnShell(_shellPos, ejectDir, akForward.clone(), AKEntity.getRotation().clone(), _smoothedPlayerVel);
         playMuzzleFlash();
+        fireBullet();
 
         const aiming = BUTTONS.MOUSE_RIGHT_ACTIVE;
         const k = aiming ? RECOIL_AIM_FACTOR : 1;
